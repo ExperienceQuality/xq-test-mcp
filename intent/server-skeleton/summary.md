@@ -2,15 +2,22 @@
 
 ## Decisions in force
 - Single repo: `xq-test-mcp`.
-- David implements the code; agents explain and review when asked.
-- Skeleton has five lifecycle tools over MCP stdio; authentication is faked behind a port.
-- Unrelated to the TypeScript `xq-mcp`. Test infrastructure wipes test users.
+- An agent developed and tested the skeleton so David could watch (2027-01-02).
+- SDK: `mcp<2` (1.30.0) with `FastMCP`.
+- Keep the implementation simple and easy to understand (David, 2027-01-02).
+- Differs from spec slice 5: there is no `@enveloped` decorator. Each tool calls `respond(...)` in `tools/envelope.py`, and `register` takes the two services directly.
+- `ContextStore.end_scenario` returns `bool`, so two processes cannot both end a scenario.
 
 ## Done
-- Intent and spec signed off by David.
+- All seven plan steps.
+- Simplification pass: tool schemas unchanged, same tests.
+- Verify 2027-01-02 after simplification: build, lint and test pass (23 tests), each under 10 s, 1 round.
+- The four SDK v1 points in the spec held in tests.
 
 ## Open
-- None.
+- David's review of the pull request.
+- `.squad/MEMORY.md` no longer exists, so `README.md` and `CONTRIBUTING.md` carry the description.
+- `guide.md` is historical and says so at the top.
 
 ## Next
-- David implements slice 1 of `spec.md`.
+- David reviews the pull request.

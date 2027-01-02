@@ -4,14 +4,13 @@ Keep this file short. Update it when repo layout or commands change.
 
 ## Repo map
 
-MCP server in Python 3.13, managed with `uv`. Agent roles and rules: `AGENTS.md`.
+MCP server in Python 3.13, managed with `uv`. How to add a tool: `CONTRIBUTING.md`.
 
 | Path | Purpose |
 |------|---------|
 | `src/xq_test_mcp/` | Package source |
 | `tests/` | Tests |
 | `intent/` | xq-sdlc feature artifacts |
-| `.squad/` | XQ Squad workflows and memory |
 
 ## Feature work (xq-sdlc)
 

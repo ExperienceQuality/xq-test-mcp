@@ -2,8 +2,8 @@
 feature: server-skeleton
 stage: design
 status: approved
-approved_by: chauhaidang
-approved_at: 2027-01-01
+approved_by: David
+approved_at: 2 Jan 2026
 ---
 
 # Intent: server-skeleton
@@ -42,7 +42,7 @@ Flow:
 ```text
 src/xq_test_mcp/
   main.py              # main(): read settings, create_server().run()
-  server.py            # composition root: create_server(deps) -> MCPServer
+  server.py            # composition root: create_server(deps) -> FastMCP
   config.py            # settings from environment variables
   tools/               # MCP adapter only; the one place that imports mcp
     envelope.py        # ToolResult and the @enveloped decorator
@@ -116,7 +116,7 @@ A separate service will handle it and will be discussed on its own. Define only 
 ## Constraints
 
 - Python 3.13, `uv`, `src/` layout, `uv_build`.
-- Official SDK, pinned as `mcp==2.4.1`. Use `from mcp.server import MCPServer`; `FastMCP` imports are for SDK v1 and no longer work.
+- Official SDK v1, pinned as `mcp<2` (resolved to `mcp` 1.30.0). Use `from mcp.server.fastmcp import FastMCP`. The SDK v2 pin (`mcp==2.4.1`) is dropped: v2 has no `mcp.server.fastmcp` module and renames `FastMCP` to `MCPServer`.
 - Transport is stdio only. Log with `logging` to stderr; never `print()`.
 - The command is `xq-mcp` (`.squad/MEMORY.md`), replacing the `xq` script in `pyproject.toml`.
 - Test dependencies: `pytest`, `ruff`, `pyrefly`. The SDK brings the `anyio` pytest plugin.
@@ -124,7 +124,9 @@ A separate service will handle it and will be discussed on its own. Define only 
 - Cleanup of test users belongs to the test infrastructure, not the server.
 - Out of scope: portfolio API calls, database test data, verification tools, real authentication, and mock servers (WireMock and its client are built separately).
 
-### Verified SDK behavior (`mcp` 2.4.1)
+### SDK behavior to confirm on v1 before build
+
+Earlier checks were made on SDK v2 (`mcp` 2.4.1) and do not carry over. Confirm each on `mcp<2` in the build step:
 
 - A decorator using `functools.wraps` keeps the tool's input schema and output schema.
 - A decorator that catches exceptions and returns `ToolResult` keeps the envelope. Without it, the caller gets a plain error with no structured content.
@@ -133,7 +135,7 @@ A separate service will handle it and will be discussed on its own. Define only 
 
 ### Where this differs from `.squad/MEMORY.md`
 
-This project is unrelated to the TypeScript `xq-mcp`; nothing is ported from it, so the notes' port plan no longer applies. The intent uses structured results with `scenario_id` and `status`, explicit registration and `list_tools()` in tests (`ping` is not available on the protocol version the test client selects).
+This project is unrelated to the TypeScript `xq-mcp`; nothing is ported from it, so the notes' port plan no longer applies. The intent uses structured results with `scenario_id` and `status`, explicit registration and `list_tools()` in tests.
 
 ## Open questions
 

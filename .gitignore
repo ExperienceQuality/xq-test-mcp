@@ -1,2 +1,8 @@
 __pycache__/
 *.py[cod]
+
+# xq-sdlc local state (hooks)
+.xq-sdlc/last-verify.json
+.xq-sdlc/stop-gate-state.json
+.xq-sdlc/active-feature
+.idea/

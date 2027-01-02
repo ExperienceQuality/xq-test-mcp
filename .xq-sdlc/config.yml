@@ -1,0 +1,6 @@
+# Repo commands used by verify and the stage gate. Filled by the setup skill.
+commands:
+  build: "uv build"
+  test: "uv run pytest"
+  lint: "uv run ruff check && uv run ruff format --check && uv run pyrefly check"
+parent_repo: ExperienceQuality/.github

@@ -3,16 +3,14 @@ feature: server-skeleton
 stage: design
 status: approved
 approved_by: chauhaidang
-approved_at: 2027-01-01
+approved_at: 2027-01-02
 ---
 
 # Spec: server-skeleton
 
-## How to use this spec
+## Who builds
 
-David writes the code and the tests. Agents do not create or edit files under `src/` or `tests/`, or `pyproject.toml`, unless David asks for that specific change. They may explain, review and run checks when asked.
-
-Work through the slices in order. Each one ends with something you can run. Signatures below fix the boundaries between files; the bodies are yours, and you can change a signature if it reads badly once written.
+An agent implements and tests this feature so David can watch how it develops and tests (2027-01-02). David approves this spec before planning and reviews the result. The agent does not push or open a pull request unless David asks.
 
 ## Requirements
 
@@ -25,7 +23,7 @@ Work through the slices in order. Each one ends with something you can run. Sign
 7. A scenario's result is its worst step status: `error`, then `failed`, then `passed`.
 8. Authentication is a port with a fake adapter. Tokens never appear in results, steps, reports or logs.
 9. Logging goes to stderr with `logging`. No `print()`.
-10. Python 3.13, `mcp==2.4.1`; `pytest`, `ruff`, `pyrefly` as development dependencies.
+10. Python 3.13, SDK v1 as `mcp<2` (1.30.0 expected) with `FastMCP`; `pytest`, `ruff`, `pyrefly` as development dependencies.
 
 ## Design
 
@@ -41,93 +39,44 @@ Layout and patterns are in `intent.md`. Dependency direction: `tools` calls `ser
 | `get_context` | `context_id` | `{execution_id, scenario_id, subject, ended, step_count}` |
 | `get_report` | `execution_id` | `{execution_id, scenarios: [{scenario_id, context_id, result, step_count, ended}]}` |
 
-### Slice 1: project setup
+### Slices, built and tested in this order
 
-- `pyproject.toml`: add `mcp==2.4.1`, a `dev` dependency group, and replace the `xq` script with `xq-mcp`.
-- `main.py`: rename or keep `run()`, and point the script at it.
-- Done: `uv sync` and `uv run ruff check` work.
+1. **Project setup.** `uv add "mcp<2"`; development dependencies; `xq-mcp` replaces the `xq` script; Ruff excludes `.claude`, `.squad` and `intent`, which are not product code.
+2. **Domain types and ports.** `services/outcome.py` (`Status`, `Outcome`), `ports/auth.py` (`TestUser`, `AuthService`), `ports/context_store.py` (`Scenario`, `Step`, `ContextStore`).
+3. **SQLite store.** `adapters/sqlite_store.py`, one short-lived connection per operation; `config.py` reads `XQ_MCP_DB`.
+4. **Services.** `services/context.py`, `services/report.py`, `adapters/fake_auth.py`.
+5. **Tools and server.** `tools/envelope.py` (`ToolResult`, `@enveloped`), `tools/lifecycle.py` (`register`), `server.py` (`create_server(deps) -> FastMCP`), `main.py`. `Outcome` carries the `context_id` used to record a step, which is not copied into `ToolResult`.
+6. **stdio test and documents.** One test over a real subprocess; update `README.md` and `.squad/MEMORY.md`.
 
-### Slice 2: domain types and ports
+Each slice writes its tests first, runs them to see them fail, then implements.
 
-```python
-# services/outcome.py
-class Status(StrEnum): PASSED, FAILED, ERROR
+### SDK v1 points
 
-@dataclass(frozen=True)
-class Outcome:
-    status: Status
-    instruction: str
-    response: dict[str, Any]
-    scenario_id: str | None = None
+- Imports: `from mcp.server.fastmcp import FastMCP`. `run()` defaults to stdio.
+- A `BaseModel` return type gives the output schema and structured content.
+- In-memory tests use `mcp.shared.memory.create_connected_server_and_client_session`. The stdio test uses `ClientSession` with `mcp.client.stdio.stdio_client`.
+- Protocol fields are camelCase (`inputSchema`, `outputSchema`, `structuredContent`, `isError`).
 
-# ports/auth.py
-@dataclass(frozen=True)
-class TestUser:
-    subject: str
-    access_token: str          # keep out of repr
+To be confirmed by the first tests of slice 5, before the other tools are written:
 
-class AuthService(Protocol):
-    def get_user(self, scenario_id: str) -> TestUser: ...
-    def renew(self, user: TestUser) -> TestUser: ...
+- A `functools.wraps` decorator keeps the input and output schemas.
+- A decorator that catches exceptions and returns `ToolResult` keeps the envelope.
+- Arguments that fail the input schema are rejected before the function runs. That case does not use the envelope, so ids are checked in the service, not with schema patterns.
+- A failing tool does not raise in the in-memory client.
 
-# ports/context_store.py
-class ContextStore(Protocol):
-    def create_execution(self) -> str: ...
-    def execution_exists(self, execution_id: str) -> bool: ...
-    def create_scenario(self, execution_id: str, scenario_id: str, subject: str) -> str: ...
-    def get_scenario(self, context_id: str) -> Scenario | None: ...
-    def end_scenario(self, context_id: str) -> None: ...
-    def add_step(self, context_id: str, step: Step) -> None: ...
-    def list_steps(self, context_id: str) -> list[Step]: ...
-    def list_scenarios(self, execution_id: str) -> list[Scenario]: ...
-```
-
-You define `Scenario` and `Step` as frozen dataclasses next to the port.
-
-- Done: `uv run pyrefly check` passes.
-
-### Slice 3: SQLite store
-
-- `adapters/sqlite_store.py` implements `ContextStore`; the constructor takes the database path.
-- `config.py` reads the path from `XQ_MCP_DB`, with a default you choose.
-- Open a short-lived connection per operation, so no connection is shared across threads or processes.
-- Tests in `tests/unit/`: round trip for each method; two store instances on one temporary file see each other's writes.
-
-### Slice 4: services
-
-- `services/context.py`: `start_execution`, `start_scenario`, `end_scenario`, `get_context`, each returning an `Outcome`.
-- `services/report.py`: `get_report`, including scenarios never ended.
-- `adapters/fake_auth.py`: predictable subject and a fake token.
-- Tests in `tests/unit/`: the full flow, unknown ids, worst-status ordering, isolation between two scenarios.
-
-### Slice 5: tools and server
-
-- `tools/envelope.py`: the `ToolResult` pydantic model and `@enveloped`. It turns an `Outcome` or an exception into `ToolResult`, records the step and masks secrets. Use `functools.wraps` so the tool keeps its schemas.
-- `tools/lifecycle.py`: `register(mcp, services)` with five thin tools.
-- `server.py`: `create_server(deps) -> MCPServer`.
-- `main.py`: read settings, configure logging to stderr, build the server, `run()` (stdio is the default).
-- The decorator must know the `context_id` to record a step, including for `start_scenario`, where it exists only in the result. Decide how it gets it; this is the one real design puzzle here.
-- Tests in `tests/mcp/`, using `async with Client(create_server(fakes)) as client:`: tool names, input and output schemas, full flow, unknown ids, no token anywhere in results or stored steps.
-
-### Slice 6: stdio test and documents
-
-- `tests/e2e/`: launch the server with `Client(StdioServerParameters(...))` (import from `mcp.client.stdio`) and list the tools.
-- Update `README.md` and `.squad/MEMORY.md`.
+If one of these is false, stop and bring the spec back to David.
 
 ### Choices made in this spec
 
-These were not in the intent. Change any you disagree with before approving.
-
 - A second `start_scenario` for the same execution and scenario creates a new `context_id`.
-- `end_scenario` on an ended scenario returns `error` and records nothing, so a passed scenario is not turned into an error.
+- `end_scenario` on an ended scenario returns `error` and records nothing.
 - A scenario that was never ended reports its current worst status with `ended: false`.
 - The database path variable is `XQ_MCP_DB`.
 - `failed` is defined and tested in the services, though no tool in the skeleton produces it.
 
 ### References
 
-- SDK at the pinned version: [README](https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/README.md), [server.py](https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/src/mcp/server/mcpserver/server.py), [client.py](https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/src/mcp/client/client.py), [stdio.py](https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/src/mcp/client/stdio.py).
-- The envelope behaviour with `functools.wraps` and caught exceptions is recorded in `intent.md` as verified. It was not re-run for this spec. Check it with your first test in slice 5.
+SDK source at v1.30.0: [server.py](https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/src/mcp/server/fastmcp/server.py), [func_metadata.py](https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/src/mcp/server/fastmcp/utilities/func_metadata.py), [memory.py](https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/src/mcp/shared/memory.py), [stdio client](https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/src/mcp/client/stdio/__init__.py).
 
 ## Acceptance criteria
 
@@ -146,4 +95,3 @@ These were not in the intent. Change any you disagree with before approving.
 - Real authentication and test-user cleanup.
 - Mock servers.
 - Anything ported from the TypeScript `xq-mcp`.
-- Agents implementing the feature.

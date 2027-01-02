@@ -1,5 +1,7 @@
 # server-skeleton: step-by-step guide
 
+> Historical. This was written for building the skeleton by hand. The code differs (there is no envelope decorator and no `.squad/`). For current guidance read [CONTRIBUTING.md](../../CONTRIBUTING.md).
+
 For someone who knows Java or TypeScript and is new to Python. `spec.md` says what to build; this says how to get there. Run every command from the repository root.
 
 ## Step 0: Python in five minutes
@@ -52,7 +54,7 @@ Type hints are not enforced when the code runs. `uv run pyrefly check` is what c
 ## Step 1: Project setup
 
 1. Create a branch: `git switch -c server-skeleton`
-2. Add the library: `uv add mcp==2.4.1`
+2. Add the library: `uv add "mcp<2"` (SDK v1, which has `FastMCP`; the quotes stop the shell reading `<`)
 3. Add the tools: `uv add --dev pytest ruff pyrefly`
 4. In `pyproject.toml`, under `[project.scripts]`, replace the `xq` line with:
 
@@ -141,17 +143,21 @@ pytest may warn that it cannot collect `TestUser` because its name starts with `
 4. Write `tools/lifecycle.py` with one tool first:
 
    ```python
-   def register(mcp: MCPServer, services: Services) -> None:
+   def register(mcp: FastMCP, services: Services) -> None:
        @mcp.tool()
        def start_execution() -> ToolResult:
            """Start a test execution."""  # agents see this as the description
    ```
 
    Decorator order: `@mcp.tool()` on top, your envelope decorator under it.
-5. Write `server.py` with `create_server`, then update `main.py`. Send logs to stderr: `logging.basicConfig(stream=sys.stderr, level=logging.INFO)`.
-6. First MCP test, in `tests/mcp/test_tools.py`:
+5. Write `server.py` with `create_server`, which returns a `FastMCP` object: `mcp = FastMCP("xq-test-mcp")`. Then update `main.py`: `create_server(...).run()` starts stdio. Send logs to stderr: `logging.basicConfig(stream=sys.stderr, level=logging.INFO)`.6. First MCP test, in `tests/mcp/test_tools.py`. `create_connected_server_and_client_session` connects a client to the server in memory:
 
    ```python
+   import pytest
+   from mcp import ClientSession
+   from mcp.shared.memory import create_connected_server_and_client_session
+
+
    @pytest.fixture
    def anyio_backend():
        return "asyncio"
@@ -159,16 +165,30 @@ pytest may warn that it cannot collect `TestUser` because its name starts with `
 
    @pytest.mark.anyio
    async def test_lists_tools(tmp_path):
-       async with Client(create_server(...)) as client:
-           result = await client.list_tools()
+       async with create_connected_server_and_client_session(create_server(...)) as session:
+           result = await session.list_tools()
        assert {tool.name for tool in result.tools} == {"start_execution"}
    ```
 
-7. Add the other four tools one at a time. Read results from `result.structured_content`.
+7. Add the other four tools one at a time. Read results from `result.structuredContent` (camelCase, as in the SDK). In a test, call a tool with `await session.call_tool("start_execution", {})`.
 
 ## Step 6: stdio test and documents
 
-1. In `tests/e2e/`, write the same list-tools test with `Client(StdioServerParameters(command="uv", args=["run", "xq-mcp"]))`, importing `StdioServerParameters` from `mcp.client.stdio`. Pass `env` with `XQ_MCP_DB` pointing into `tmp_path`, and include `os.environ` in it so `uv` is still found.
+1. In `tests/e2e/`, write the same list-tools test over a real process. Import `ClientSession` and `StdioServerParameters` from `mcp`, and `stdio_client` from `mcp.client.stdio`:
+
+   ```python
+   params = StdioServerParameters(
+       command="uv",
+       args=["run", "xq-mcp"],
+       env={**os.environ, "XQ_MCP_DB": str(tmp_path / "test.db")},
+   )
+   async with stdio_client(params) as (read, write):
+       async with ClientSession(read, write) as session:
+           await session.initialize()
+           result = await session.list_tools()
+   ```
+
+   Include `os.environ` in `env` so `uv` is still found.
 2. Update `README.md` and `.squad/MEMORY.md`.
 3. Run everything:
 
@@ -187,6 +207,6 @@ pytest may warn that it cannot collect `TestUser` because its name starts with `
 
 - [Python tutorial](https://docs.python.org/3/tutorial/), [dataclasses](https://docs.python.org/3/library/dataclasses.html), [sqlite3](https://docs.python.org/3/library/sqlite3.html), [typing.Protocol](https://docs.python.org/3/library/typing.html#typing.Protocol)
 - [uv projects](https://docs.astral.sh/uv/guides/projects/), [pytest](https://docs.pytest.org/en/stable/getting-started.html), [AnyIO testing](https://anyio.readthedocs.io/en/stable/testing.html)
-- [MCP Python SDK 2.4.1](https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/README.md)
+- [MCP Python SDK v1.30.0 (`mcp<2`)](https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/README.md)
 
 The Python snippets are illustrations and were not run. The Ruff exclusion in step 1 was tried with the locally installed Ruff 0.17.8.
